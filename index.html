@@ -648,6 +648,11 @@ function drawLighting(g,t,stage){
  g.save();g.globalAlpha=.5;g.fillStyle=st.acc;for(let k=0;k<7;k++){const x=(t*(34+k*3)+k*181)%W,y=TOP+((k*83+Math.sin(t*.7+k)*18)%(BOT-TOP));g.beginPath();g.arc(x,y,1.3+(k%2),0,TAU);g.fill()}g.restore();
  for(const p of ambienceDust){p.y-=p.sp;if(p.y<TOP)p.y=BOT;const x=p.x+Math.sin(t*.22+p.ph)*8;g.globalAlpha=.12+.12*(.5+.5*Math.sin(t*1.1+p.ph));g.fillStyle=(p.ph%1>.5)?'#dce6ff':st.acc;g.fillRect(x,p.y,p.r,p.r)}g.globalAlpha=1;
 }
+// Deterministic value-noise texture, baked once per stage at half resolution.
+const matNoiseCache={};
+function valueNoise2(x,y,seed){const ix=Math.floor(x),iy=Math.floor(y),fx=x-ix,fy=y-iy;const h=(a,b)=>{let n=(a*374761393+b*668265263+seed*1442695041)|0;n=Math.imul(n^(n>>>13),1274126177);return ((n^(n>>>16))>>>0)/4294967295};const u=fx*fx*(3-2*fx),v=fy*fy*(3-2*fy);return (h(ix,iy)*(1-u)+h(ix+1,iy)*u)*(1-v)+(h(ix,iy+1)*(1-u)+h(ix+1,iy+1)*u)*v}
+function fbm2(x,y,seed){let a=.52,f=1,sum=0,n=0;for(let o=0;o<4;o++){sum+=valueNoise2(x*f,y*f,seed+o*97)*a;n+=a;a*=.5;f*=2.03}return sum/n}
+function materialTexture(s){if(matNoiseCache[s])return matNoiseCache[s];const t0=performance.now(),c=document.createElement('canvas');c.width=320;c.height=180;const q=c.getContext('2d'),im=q.createImageData(c.width,c.height),seed=9187+s*7919;for(let y=0;y<c.height;y++)for(let x=0;x<c.width;x++){const n=fbm2(x/39,y/29,seed),i=(y*c.width+x)*4,v=Math.round(70+n*150);im.data[i]=v;im.data[i+1]=v;im.data[i+2]=v;im.data[i+3]=255}q.putImageData(im,0,0);c._genMs=performance.now()-t0;matNoiseCache[s]=c;return c}
 function bgCanvas(s){if(bgCache[s])return bgCache[s];const st=STAGES[s-1],c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');
  let seed=s*9973;const R=()=>(seed=(seed*16807)%2147483647)/2147483647,RR=(a,b)=>a+R()*(b-a);
  const gr=g.createRadialGradient(W/2,H/2,60,W/2,H/2,780);gr.addColorStop(0,st.bg1);gr.addColorStop(1,st.bg2);g.fillStyle=gr;g.fillRect(0,0,W,H);
@@ -664,7 +669,7 @@ function bgCanvas(s){if(bgCache[s])return bgCache[s];const st=STAGES[s-1],c=docu
   glow(col,10,()=>{g.fillStyle=col;g.fillRect(x+w/2-1.5,y+h*.25,3,h*.5)});g.restore()};
 
  if(s===1){ // 노이즈 평원: 크롬 육각 타일 + 보라 회로
-  const hs=34,hx=[];for(let row=-1;row<H/(hs*1.732)+2;row++)for(let col=-1;col<W/(hs*1.5)+2;col++)hx.push([col*hs*1.5,row*hs*1.732+(col%2?hs*.866:0)]);
+  var hs=34,hx=[];for(let row=-1;row<H/(hs*1.732)+2;row++)for(let col=-1;col<W/(hs*1.5)+2;col++)hx.push([col*hs*1.5,row*hs*1.732+(col%2?hs*.866:0)]);
   for(const [x,y] of hx){const lit=R();g.globalAlpha=.55;const mg=g.createLinearGradient(x,y-hs,x,y+hs);mg.addColorStop(0,lit<.12?'rgba(220,226,240,.16)':'rgba(200,206,222,.07)');mg.addColorStop(.5,'rgba(0,0,0,0)');mg.addColorStop(1,'rgba(0,0,0,.22)');g.fillStyle=mg;hp(x,y,hs*.93);g.fill();
    if(lit>.94){g.globalAlpha=.12;g.fillStyle=st.acc;hp(x,y,hs*.6);g.fill()}
    if(lit>.88){g.globalAlpha=.16;g.fillStyle='rgba(226,236,255,.8)';g.beginPath();g.ellipse(x+RR(-9,9),y+RR(-8,8),RR(3,9),RR(1,2.5),RR(-.4,.4),0,TAU);g.fill()}}
@@ -689,6 +694,8 @@ function bgCanvas(s){if(bgCache[s])return bgCache[s];const st=STAGES[s-1],c=docu
    g.globalAlpha=.6;glow(st.acc,10,()=>{g.strokeStyle=st.acc;g.lineWidth=1.5;for(let i=1;i<pts.length;i+=2){const [px,py]=pts[i];g.beginPath();g.moveTo(px,py+(top?-6:6));g.lineTo(px,top?py-34:py+34);g.stroke()}});
    g.globalAlpha=.35;g.strokeStyle='#07060d';g.lineWidth=1.5;for(let i=0;i<pts.length-1;i++){const [px,py]=pts[i];g.beginPath();g.moveTo(px+10,py+(top?-8:8));g.lineTo(px+30,top?py-40:py+40);g.stroke()}};
   cliff(1);cliff(0);
+  // Thin stratified seams in the exposed rock-metal cliff faces.
+  g.save();g.globalAlpha=.22;for(let y=18;y<150;y+=19){g.strokeStyle=y%2?'#c0c7d4':'#08090e';g.lineWidth=y%2?1:2;g.beginPath();g.moveTo(0,y);g.lineTo(W*.18,y+3);g.lineTo(W*.35,y-1);g.stroke()}for(let y=H-150;y<H-12;y+=21){g.strokeStyle=y%2?'#c0c7d4':'#08090e';g.lineWidth=y%2?1:2;g.beginPath();g.moveTo(0,y);g.lineTo(W*.22,y-2);g.lineTo(W*.4,y+2);g.stroke()}g.restore();
   for(let x=55;x<W;x+=105){for(const y of [112,H-112]){const a=g.createRadialGradient(x,y,3,x,y,76);a.addColorStop(0,'rgba(0,0,0,.44)');a.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=a;g.fillRect(x-76,y-42,152,84)}}
   // 협곡 바닥 빛줄기
   g.globalAlpha=.25;glow(st.acc,14,()=>{g.strokeStyle=st.acc;g.lineWidth=2;g.beginPath();g.moveTo(0,H/2);g.bezierCurveTo(W*.3,H/2-60,W*.7,H/2+60,W,H/2);g.stroke()});
@@ -707,6 +714,15 @@ function bgCanvas(s){if(bgCache[s])return bgCache[s];const st=STAGES[s-1],c=docu
   for(const [x,y] of [[10,TOP-6],[W-10,TOP-6],[10,BOT+6],[W-10,BOT+6]]){const a=g.createRadialGradient(x,y,25,x,y,180);a.addColorStop(0,'rgba(0,0,0,.28)');a.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=a;g.fillRect(x-180,y-180,360,360)}
   // 갈라진 금속 틈
   g.globalAlpha=.45;glow(st.acc,10,()=>{g.strokeStyle=st.acc;g.lineWidth=1.5;for(let k=0;k<8;k++){let x=RR(0,W),y=RR(TOP,BOT);if(Math.hypot(x-W/2,y-H/2)<220)continue;g.beginPath();g.moveTo(x,y);for(let j=0;j<5;j++){x+=RR(-26,26);y+=RR(-26,26);g.lineTo(x,y)}g.stroke()}});
+ }
+ // Baked procedural material pass. Noise is generated lazily and reused.
+ const tex=materialTexture(s);g.save();g.globalAlpha=s===3?.18:.22;g.globalCompositeOperation=s===3?'soft-light':'overlay';g.imageSmoothingEnabled=true;g.drawImage(tex,0,TOP,W,BOT-TOP);g.restore();
+ if(s===1){ // bevel edges, worn rims and rivets on the hex chrome
+  g.save();g.lineWidth=2;for(const [x,y] of hx){const wear=fbm2((x+300)/78,(y+90)/61,41);g.globalAlpha=.2+wear*.35;hp(x,y,hs*.93);g.strokeStyle='#05050a';g.stroke();g.globalAlpha=.04+wear*.08;g.beginPath();g.moveTo(x-hs*.45,y-hs*.72);g.lineTo(x,y-hs*.88);g.lineTo(x+hs*.45,y-hs*.72);g.strokeStyle='#f0f3ff';g.stroke();for(let k=0;k<6;k++){const a=k*PI/3,rx=x+Math.cos(a)*hs*.82,ry=y+Math.sin(a)*hs*.82;g.globalAlpha=.32;g.fillStyle='#07080d';g.beginPath();g.arc(rx+1,ry+1,1.8,0,TAU);g.fill();g.globalAlpha=.38;g.fillStyle='#cdd3e2';g.beginPath();g.arc(rx-.5,ry-.5,1.1,0,TAU);g.fill()}}g.restore();
+ }else if(s===2){ // deck seams, directional scratches and wet reflection strips
+  g.save();g.globalAlpha=.32;g.strokeStyle='#05060a';g.lineWidth=3;for(let y=TOP+28;y<BOT;y+=54){g.beginPath();g.moveTo(0,y);g.lineTo(W,y);g.stroke();g.globalAlpha=.15;g.strokeStyle='#aeb9cd';g.lineWidth=1;g.beginPath();g.moveTo(0,y+2);g.lineTo(W,y+2);g.stroke();g.globalAlpha=.32;g.strokeStyle='#05060a';g.lineWidth=3}let sd=472;const rr=()=>{sd=(sd*16807)%2147483647;return sd/2147483647};g.globalAlpha=.22;for(let k=0;k<100;k++){const x=rr()*W,y=TOP+rr()*(BOT-TOP),len=12+rr()*64;g.strokeStyle=k%3?'#d8e2f2':st.acc;g.lineWidth=.5+rr();g.beginPath();g.moveTo(x,y);g.lineTo(x+len,y+rr()*2);g.stroke()}g.globalAlpha=.22;for(let k=0;k<9;k++){const x=rr()*W,y=TOP+rr()*(BOT-TOP);const rg=g.createLinearGradient(x,y,x+180,y+3);rg.addColorStop(0,'rgba(140,205,255,0)');rg.addColorStop(.5,'rgba(140,205,255,.55)');rg.addColorStop(1,'rgba(140,205,255,0)');g.fillStyle=rg;g.fillRect(x,y,180,3)}g.restore();
+ }else{ // iridescent scale flecks and pitted corrosion around ribs
+  g.save();for(let y=TOP;y<BOT;y+=26)for(let x=(Math.floor(y/26)%2)*22;x<W;x+=44){const n=fbm2(x/52,y/44,819);g.globalAlpha=.06+n*.11;g.fillStyle=n>.55?'#a752ff':'#21e88f';g.beginPath();g.ellipse(x,y,13,3.5,-.12,0,TAU);g.fill();g.globalAlpha=.24;g.strokeStyle='#020609';g.beginPath();g.arc(x,y,13,PI*.08,PI*.92);g.stroke()}let sd=1181;const rr=()=>{sd=(sd*16807)%2147483647;return sd/2147483647};g.globalAlpha=.45;for(let k=0;k<150;k++){const x=rr()<.5?rr()*95:W-rr()*95,y=TOP+rr()*(BOT-TOP),r=1+rr()*3;g.fillStyle=k%2?'#020607':'#667064';g.beginPath();g.arc(x,y,r,0,TAU);g.fill()}g.restore();
  }
  // 위쪽 금속 광택 + 광야 글씨 + 비네트
  g.globalAlpha=1;const ch=g.createLinearGradient(0,0,0,150);ch.addColorStop(0,'rgba(220,225,240,.14)');ch.addColorStop(1,'rgba(220,225,240,0)');g.fillStyle=ch;g.fillRect(0,0,W,150);
@@ -826,6 +842,9 @@ function drawEnemy(g,e,t){
  if(e.slow>0){g.strokeStyle='#9fe8ff';g.lineWidth=2;g.globalAlpha=.7;g.beginPath();g.arc(e.x,e.y,d.r+5,0,TAU);g.stroke();g.globalAlpha=1}
  if(e.hp<e.max){g.fillStyle='rgba(0,0,0,.6)';g.fillRect(e.x-d.r,e.y-d.r-9,d.r*2,4);g.fillStyle=d.col;g.fillRect(e.x-d.r,e.y-d.r-9,d.r*2*clamp(e.hp/e.max,0,1),4)}
 }
+let bossScaleSprite=null;
+let sheenSprite=null;function getSheenSprite(){if(sheenSprite)return sheenSprite;const c=document.createElement('canvas');c.width=32;c.height=4;const q=c.getContext('2d'),sh=q.createLinearGradient(0,0,32,0);sh.addColorStop(0,'rgba(255,255,255,0)');sh.addColorStop(.5,'rgba(222,255,245,.55)');sh.addColorStop(1,'rgba(255,255,255,0)');q.fillStyle=sh;q.fillRect(0,0,32,4);return sheenSprite=c}
+function getBossScaleSprite(){if(bossScaleSprite)return bossScaleSprite;const c=document.createElement('canvas');c.width=48;c.height=64;const q=c.getContext('2d');q.fillStyle='#14231f';q.fillRect(0,0,48,64);for(let row=0;row<4;row++)for(let col=0;col<3;col++){const x=col*18+(row%2)*9,y=row*16;const gr=q.createLinearGradient(0,y,0,y+17);gr.addColorStop(0,'#8fe6bc');gr.addColorStop(.28,'#278b67');gr.addColorStop(.62,'#27344c');gr.addColorStop(1,'#713c89');q.fillStyle=gr;q.beginPath();q.moveTo(x-8,y+1);q.quadraticCurveTo(x,y-5,x+8,y+1);q.lineTo(x+6,y+12);q.quadraticCurveTo(x,y+18,x-6,y+12);q.closePath();q.fill();q.strokeStyle='rgba(0,0,0,.72)';q.lineWidth=1.5;q.stroke();q.strokeStyle='rgba(235,255,246,.7)';q.beginPath();q.moveTo(x-4,y+2);q.quadraticCurveTo(x,y-1,x+3,y+1);q.stroke()}bossScaleSprite=c;return c}
 function drawBoss(g,B,t){
  const st=STAGES[G.stage-1],seg=B.segs,stun=B.mode==='stun';
  if(B.mode==='aim'){g.save();g.strokeStyle='#ff3355';g.lineWidth=3;g.setLineDash([14,10]);g.lineDashOffset=-t*80;g.globalAlpha=.6+Math.sin(t*30)*.3;const a=Math.atan2(B.ay-B.y,B.ax-B.x);g.beginPath();g.moveTo(B.x,B.y);g.lineTo(B.x+Math.cos(a)*560,B.y+Math.sin(a)*560);g.stroke();
@@ -846,6 +865,8 @@ function drawBoss(g,B,t){
   g.fillStyle='#101217';g.beginPath();g.moveTo(r*.35,0);g.lineTo(-r*.2,-r*.5);g.lineTo(-r*.05,0);g.lineTo(-r*.2,r*.5);g.closePath();g.fill();
   g.save();g.shadowColor=nc;g.shadowBlur=8;g.strokeStyle=nc;g.lineWidth=1.4;g.globalAlpha=.9;g.beginPath();g.moveTo(r*.35,0);g.lineTo(-r*.2,-r*.5);g.moveTo(r*.35,0);g.lineTo(-r*.2,r*.5);g.stroke();g.restore();
   g.strokeStyle='rgba(255,255,255,.7)';g.lineWidth=1.3;g.beginPath();g.moveTo(r*.45,-r*.42);g.lineTo(-r*.2,-r*.8);g.stroke();
+  // Reused scale sprite inside each armor plate, plus a cheap moving specular sweep.
+  g.save();g.beginPath();g.moveTo(r*.55,-r*.45);g.quadraticCurveTo(r*.75,0,r*.55,r*.45);g.lineTo(-r*.25,r*.92);g.quadraticCurveTo(-r*.75,0,-r*.25,-r*.92);g.closePath();g.clip();g.globalAlpha=.27;g.drawImage(getBossScaleSprite(),-r*.8,-r,r*1.6,r*2);const sx=((t*28+i*19)%(r*2.8))-r*1.4;g.globalAlpha=.55;g.drawImage(getSheenSprite(),sx-r*.22,-r,r*.44,r*2);g.restore();
   g.restore()}
  // 노드: 크롬 소켓 + 빛나는 코어
  for(const n of B.nodes){g.save();g.translate(n.x,n.y);
@@ -878,6 +899,8 @@ function drawCore(g,t){
  g.globalAlpha=1;g.strokeStyle=r>.5?'#7dffb0':r>.25?'#ffd23d':'#ff3355';g.lineWidth=5;g.beginPath();g.arc(0,0,CORE.r+6,-PI/2,-PI/2+TAU*r);g.stroke();
  g.rotate(t*.8);g.shadowColor=st.acc;g.shadowBlur=30;const gr=g.createLinearGradient(0,-34,0,34);gr.addColorStop(0,'#ffffff');gr.addColorStop(.32,'#c9ced8');gr.addColorStop(.5,'#6a6f80');gr.addColorStop(.72,st.acc);gr.addColorStop(1,'#5b3bff');g.fillStyle=gr;
  g.beginPath();g.moveTo(0,-34);g.lineTo(22,0);g.lineTo(0,34);g.lineTo(-22,0);g.closePath();g.fill();g.shadowBlur=0;g.strokeStyle=OLC;g.lineWidth=3;g.stroke();g.strokeStyle='rgba(255,255,255,.6)';g.lineWidth=1.2;g.beginPath();g.moveTo(-14,-6);g.lineTo(0,-28);g.stroke();
+ // Fine refractive facet lines, kept inside the crystal silhouette.
+ g.save();g.beginPath();g.moveTo(0,-34);g.lineTo(22,0);g.lineTo(0,34);g.lineTo(-22,0);g.closePath();g.clip();g.globalAlpha=.34;g.strokeStyle='#efffff';g.lineWidth=1;g.beginPath();g.moveTo(-17,6);g.lineTo(-2,-5);g.lineTo(16,10);g.moveTo(3,-31);g.lineTo(-2,-5);g.lineTo(18,-2);g.moveTo(-2,-5);g.lineTo(-14,-20);g.stroke();g.globalAlpha=.18;g.fillStyle='#b4ffff';g.beginPath();g.moveTo(-2,-5);g.lineTo(16,10);g.lineTo(18,-2);g.closePath();g.fill();g.restore();
  if(G&&G.coreFlash>0){g.fillStyle='rgba(255,50,80,.7)';g.fill()}
  g.rotate(-t*1.6);g.strokeStyle='#fff';g.globalAlpha=.5;g.lineWidth=1.5;ellipse(g,0,0,40,12);g.stroke();
  g.restore();
